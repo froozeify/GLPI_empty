@@ -1,0 +1,55 @@
+name: "Release"
+
+on:
+  push:
+    branches:
+      - "main"
+      - "**/bugfixes"
+    tags:
+      - "*"
+  release:
+    types:
+      - "published"
+
+permissions:
+  contents: "write"
+
+jobs:
+  bump-version:
+    name: "Bump version and realign tag"
+    if: ${{ github.event_name == 'release' }}
+    runs-on: "ubuntu-latest"
+    steps:
+      - name: "Checkout"
+        uses: "actions/checkout@v7"
+        with:
+          ref: "${{ github.event.release.target_commitish }}"
+          fetch-depth: 0
+          fetch-tags: true
+          token: "${{ secrets.AUTOTAG_TOKEN }}"
+
+      - name: "Verify the release targets a branch"
+        env:
+          TARGET: "${{ github.event.release.target_commitish }}"
+        run: |
+          if ! git show-ref --verify --quiet "refs/remotes/origin/${TARGET}"; then
+            echo "::error::Release target '${TARGET}' is not a branch. Create the release against main or a */bugfixes branch."
+            exit 1
+          fi
+
+      - name: "Update PLUGIN_<KEY>_VERSION in setup.php"
+        uses: "froozeify/gh-version-updater@v1"
+        with:
+          files: "none"
+          custom-rules: |
+            setup.php:define\(['"]PLUGIN_([A-Z0-9]+)_VERSION['"], ['"][^'"]*['"]\):define('PLUGIN_\1_VERSION', '{version}')
+          commit-message: "ci: Bump version to {version}"
+          commit-branch: "${{ github.event.release.target_commitish }}"
+          token: "${{ secrets.AUTOTAG_TOKEN }}"
+
+      - name: "Realign tag onto the version bump commit"
+        env:
+          RELEASE_TAG: "${{ github.event.release.tag_name }}"
+        run: |
+          git tag --force "${RELEASE_TAG}"
+          git push --force origin "refs/tags/${RELEASE_TAG}"
